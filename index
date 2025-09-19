@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Meine Daten-Website</title>
+  <style>
+    :root{--bg:#0f172a;--card:#111827;--muted:#94a3b8;--text:#e5e7eb;--accent:#22d3ee;--ring:#334155}
+    *{box-sizing:border-box}
+    body{margin:0;background:linear-gradient(180deg,#0b1220,#0f172a);color:var(--text);font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,Ubuntu,Cantarell,Noto Sans,sans-serif}
+    header{padding:28px 20px 12px;display:flex;gap:16px;align-items:center;flex-wrap:wrap;border-bottom:1px solid var(--ring)}
+    h1{font-size:22px;margin:0}
+    .container{max-width:1100px;margin:0 auto;padding:18px}
+    .card{background:rgba(255,255,255,0.02);border:1px solid var(--ring);border-radius:16px;box-shadow:0 6px 30px rgba(0,0,0,.25)}
+    .controls{display:flex;flex-wrap:wrap;gap:10px;padding:12px}
+    .controls > *{border:1px solid var(--ring);background:#0b1324;color:var(--text);border-radius:10px;padding:10px 12px}
+    .pill{border-radius:999px}
+    .btn{cursor:pointer}
+    .btn:hover{border-color:var(--accent);box-shadow:0 0 0 3px rgba(34,211,238,.15)}
+    .info{color:var(--muted);font-size:14px}
+    .uploader{display:flex;align-items:center;gap:10px}
+    table{width:100%;border-collapse:separate;border-spacing:0 8px}
+    thead th{font-size:12px;text-transform:uppercase;letter-spacing:.06em;color:#a0aec0;text-align:left;padding:10px 12px}
+    tbody td{background:rgba(255,255,255,0.03);padding:12px;border-top:1px solid var(--ring);border-bottom:1px solid var(--ring)}
+    tbody tr td:first-child{border-left:1px solid var(--ring);border-top-left-radius:12px;border-bottom-left-radius:12px}
+    tbody tr td:last-child{border-right:1px solid var(--ring);border-top-right-radius:12px;border-bottom-right-radius:12px}
+    .chips{display:flex;flex-wrap:wrap;gap:8px}
+    .chip{padding:6px 10px;border-radius:999px;border:1px solid var(--ring);background:#0b1324;font-size:12px;cursor:pointer}
+    .chip.active{border-color:var(--accent);box-shadow:0 0 0 3px rgba(34,211,238,.15)}
+    .footer{padding:14px;border-top:1px solid var(--ring);font-size:13px;color:#9ca3af}
+    .hidden{display:none}
+    .sort{cursor:pointer}
+    .badge{font-size:12px;background:#0b1324;border:1px solid var(--ring);padding:4px 8px;border-radius:999px}
+  </style>
+</head>
+<body>
+  <header class="card">
+    <h1>📊 Auszüge aus meiner Excel-Liste</h1>
+    <span class="badge" id="status">Warte auf Daten…</span>
+  </header>
+
+  <div class="container">
+    <section class="card" style="margin-bottom:16px">
+      <div class="controls">
+        <div class="uploader">
+          <label class="btn pill" for="file">CSV/XLSX laden</label>
+          <input id="file" type="file" accept=".csv,.xlsx,.xls" class="hidden" />
+          <button id="loadRemote" class="btn pill">data.csv vom Server laden</button>
+        </div>
+        <input id="search" class="pill" placeholder="Suche… (live Filter)" />
+        <select id="view" class="pill">
+          <option value="all">Alle Spalten</option>
+        </select>
+        <button id="downloadView" class="btn pill">Gefilterte Ansicht als CSV</button>
+      </div>
+      <div style="padding:0 12px 12px" class="info">
+        Tipp: Exportiere in Excel die relevanten Teile als <strong>CSV</strong> (Trennzeichen „;“ oder „,“) und lege die Datei als <code>data.csv</code> neben diese HTML-Datei. Alternativ oben eine Datei lokal laden (wird nicht hochgeladen).
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="controls">
+        <div class="chips" id="columns"></div>
+      </div>
+      <div style="overflow:auto">
+        <table id="table" aria-live="polite">
+          <thead id="thead"></thead>
+          <tbody id="tbody"></tbody>
+        </table>
+      </div>
+      <div class="footer" id="footer">0 Zeilen</div>
+    </section>
+
+    <section class="card" style="margin-top:16px;padding:16px">
+      <h2 style="margin:0 0 8px">🚀 Einfache Veröffentlichung</h2>
+      <ol style="margin:0 0 8px 18px">
+        <li>Diese Datei als <code>index.html</code> speichern.</li>
+        <li>Deine CSV als <code>data.csv</code> daneben legen.</li>
+        <li>Mit <em>GitHub Pages</em>, <em>Netlify</em> oder einfach Webspace hochladen.</li>
+      </ol>
+      <p class="info">Später können wir einzelne „Sichten“ (z. B. nur bestimmte Spalten/Zeilen) fixieren oder mehrere Reiter hinzufügen.</p>
+    </section>
+  </div>
+
+  <script>
+    // --- Kleiner Helfer: CSV Parser (unterstützt "," und ";" + Quotes) ---
+    function parseCSV(text){
+      const rows=[];let row=[];let cell='';let inQuotes=false;let i=0;let delim=',';
+      // automatisch Delimiter bestimmen
+      const firstLine=text.split(/\r?\n/)[0]||'';
+      if((firstLine.match(/;/g)||[]).length>(firstLine.match(/,/g)||[]).length) delim=';';
+      while(i<text.length){
+        const ch=text[i];
+        if(inQuotes){
+          if(ch==='"' && text[i+1]==='"'){ cell+='"'; i++; }
+          else if(ch==='"'){ inQuotes=false; }
+          else{ cell+=ch; }
+        }else{
+          if(ch==='"'){ inQuotes=true; }
+          else if(ch===delim){ row.push(cell.trim()); cell=''; }
+          else if(ch==='\n'){ row.push(cell.trim()); rows.push(row); row=[]; cell=''; }
+          else if(ch==='\r'){ /* skip */ }
+          else{ cell+=ch; }
+        }
+        i++;
+      }
+      if(cell.length>0||inQuotes||row.length){ row.push(cell.trim()); rows.push(row); }
+      return rows.filter(r=>r.length && r.some(c=>c!==''));
+    }
+
+    // --- XLSX Support (optional, nur wenn SheetJS CDN erreichbar) ---
+    async function tryParseXLSX(file){
+      try{
+        if(!/\.xlsx?$/.test(file.name)) return null;
+        if(!window.XLSX){
+          // dynamisch nachladen (optional). Falls offline, wird CSV erwartet.
+          const s=document.createElement('script');
+          s.src='https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js';
+          document.head.appendChild(s);
+          await new Promise((res,rej)=>{s.onload=res; s.onerror=()=>res(null)});
+        }
+        if(!window.XLSX) return null;
+        const buf=await file.arrayBuffer();
+        const wb=XLSX.read(buf,{type:'array'});
+        const ws=wb.Sheets[wb.SheetNames[0]];
+        const csv=XLSX.utils.sheet_to_csv(ws);
+        return parseCSV(csv);
+      }catch(e){ console.warn('XLSX parse failed',e); return null; }
+    }
+
+    // --- Zustand ---
+    let data=[], headers=[], visibleCols=new Set();
+
+    function renderHeader(){
+      const thead=document.getElementById('thead');
+      thead.innerHTML='';
+      const tr=document.createElement('tr');
+      headers.forEach((h,idx)=>{
+        if(!visibleCols.size || visibleCols.has(idx)){
+          const th=document.createElement('th');
+          th.textContent=h||`Spalte ${idx+1}`;
+          th.className='sort';
+          th.onclick=()=> sortBy(idx);
+          tr.appendChild(th);
+        }
+      });
+      thead.appendChild(tr);
+    }
+
+    function renderBody(){
+      const term=document.getElementById('search').value.toLowerCase();
+      const tbody=document.getElementById('tbody');
+      tbody.innerHTML='';
+      let count=0;
+      for(const row of data){
+        if(term && !row.some(c=>String(c).toLowerCase().includes(term))) continue;
+        const tr=document.createElement('tr');
+        row.forEach((cell,idx)=>{
+          if(!visibleCols.size || visibleCols.has(idx)){
+            const td=document.createElement('td');
+            td.textContent=cell;
+            tr.appendChild(td);
+          }
+        });
+        tbody.appendChild(tr); count++;
+      }
+      document.getElementById('footer').textContent=`${count} Zeilen · ${headers.length} Spalten`;
+    }
+
+    function buildColumnChips(){
+      const wrap=document.getElementById('columns');
+      wrap.innerHTML='';
+      headers.forEach((h,idx)=>{
+        const chip=document.createElement('button');
+        chip.className='chip'+(visibleCols.size? (visibleCols.has(idx)?' active':'') : ' active');
+        chip.textContent=h||`Spalte ${idx+1}`;
+        chip.onclick=()=>{ toggleCol(idx); };
+        wrap.appendChild(chip);
+      });
+      // View Dropdown Presets
+      const view=document.getElementById('view');
+      view.innerHTML='<option value="all">Alle Spalten</option>';
+      view.append(...headers.map((h,i)=>{const o=document.createElement('option'); o.value=String(i); o.textContent=`Nur: ${h||'Spalte '+(i+1)}`; return o;}));
+    }
+
+    function toggleCol(idx){
+      if(!visibleCols.size){ // wenn leer, initialisiere mit allen sichtbar
+        headers.forEach((_,i)=>visibleCols.add(i));
+      }
+      if(visibleCols.has(idx)) visibleCols.delete(idx); else visibleCols.add(idx);
+      // falls alle deaktiviert -> wieder alle an
+      if(!visibleCols.size) headers.forEach((_,i)=>visibleCols.add(i));
+      renderHeader(); renderBody(); buildColumnChips();
+    }
+
+    let sortDir=1, sortIdx=0;
+    function sortBy(idx){
+      sortIdx=idx; sortDir*=-1;
+      data.sort((a,b)=> (''+(a[idx]??'')).localeCompare(''+(b[idx]??''), 'de', {numeric:true}) * sortDir);
+      renderBody();
+    }
+
+    function loadFromRows(rows){
+      headers=rows[0]||[];
+      data=rows.slice(1);
+      visibleCols=new Set(); // standard: alle sichtbar
+      document.getElementById('status').textContent='Daten geladen';
+      buildColumnChips(); renderHeader(); renderBody();
+    }
+
+    async function handleFile(file){
+      let rows=null;
+      rows = await tryParseXLSX(file);
+      if(!rows){
+        const text=await file.text();
+        rows=parseCSV(text);
+      }
+      if(rows && rows.length){ loadFromRows(rows); }
+      else{ alert('Konnte die Datei nicht lesen. Bitte als CSV speichern und erneut versuchen.'); }
+    }
+
+    document.getElementById('file').addEventListener('change', e=>{
+      const f=e.target.files[0]; if(f) handleFile(f);
+    });
+
+    document.getElementById('loadRemote').addEventListener('click', async ()=>{
+      try{
+        const res=await fetch('data.csv',{cache:'no-store'});
+        if(!res.ok) throw new Error('Keine data.csv gefunden');
+        const text=await res.text();
+        const rows=parseCSV(text);
+        loadFromRows(rows);
+      }catch(err){
+        alert('data.csv nicht gefunden. Lege eine CSV neben diese HTML-Datei.');
+      }
+    });
+
+    document.getElementById('search').addEventListener('input', ()=>renderBody());
+
+    document.getElementById('view').addEventListener('change', (e)=>{
+      const val=e.target.value;
+      if(val==='all'){ visibleCols=new Set(); }
+      else { visibleCols=new Set([Number(val)]); }
+      renderHeader(); renderBody(); buildColumnChips();
+    });
+
+    document.getElementById('downloadView').addEventListener('click', ()=>{
+      const term=document.getElementById('search').value.toLowerCase();
+      const cols=[...headers.keys()].filter(i=>!visibleCols.size || visibleCols.has(i));
+      const out=[cols.map(i=>escapeCSV(headers[i]))];
+      for(const row of data){
+        if(term && !row.some(c=>String(c).toLowerCase().includes(term))) continue;
+        out.push(cols.map(i=>escapeCSV(row[i]??'')));
+      }
+      const csv=out.map(r=>r.join(';')).join('\n');
+      const blob=new Blob([csv],{type:'text/csv;charset=utf-8;'});
+      const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download='ansicht.csv'; a.click();
+    });
+
+    function escapeCSV(v){
+      const s=String(v??'');
+      if(/[";\n,]/.test(s)) return '"'+s.replace(/"/g,'""')+'"';
+      return s;
+    }
+
+    // Optional: automatisch versuchen, data.csv zu laden
+    window.addEventListener('load', ()=>{
+      fetch('data.csv',{cache:'no-store'}).then(r=>{ if(r.ok) return r.text(); throw 0; }).then(t=>{ loadFromRows(parseCSV(t)); }).catch(()=>{
+        document.getElementById('status').textContent='Bereit – lade eine Datei oder klicke auf "data.csv…"';
+      });
+    });
+  </script>
+</body>
+</html>
